@@ -25,7 +25,46 @@ Three enforcement layers (defense in depth):
 path is checked by the gate before it executes. `codemode` runs in a QuickJS
 sandbox without filesystem access, and the tools it calls go through the same gate.
 
-## Install
+## Install on pi
+
+### From GitHub
+
+```bash
+# SSH (uses your SSH key)
+pi install git:git@github.com:OWNER/pi-security-sandbox@v1.0.0
+
+# HTTPS (uses gh auth setup-git or your git credential helper)
+pi install git:github.com/OWNER/pi-security-sandbox@v1.0.0
+```
+
+Private repositories work: pi runs the normal `git` command line, so your own
+credentials (SSH key in `ssh-agent`, or `gh auth setup-git` / a credential
+helper) are used.
+
+**Pin the ref.** Use a tag (`@v1.0.0`) or a commit hash (`@<sha>`), never a
+branch. A configured git ref is pinned: `pi update --extensions` reconciles the
+checkout but does not move it, so updates only happen when you bump the tag.
+Review the diff on every update — this extension is a security boundary.
+
+Other options:
+
+```bash
+pi -e git:git@github.com:OWNER/pi-security-sandbox@v1.0.0  # try for one invocation
+pi install git:... --local                                 # declare in .pi/settings.json (per project)
+pi list                                                    # show configured packages
+pi remove git:...                                          # uninstall
+```
+
+The declaration is written to `~/.pi/agent/settings.json` (all projects) unless
+you pass `--local`.
+
+### From a local checkout
+
+```bash
+pi install /home/matgothmog/3A/PI_CONFIG/SECURITY_PACKAGE
+```
+
+### Manual / development install
 
 Copy or symlink this directory into `~/.pi/agent/extensions/`:
 
@@ -34,15 +73,9 @@ mkdir -p ~/.pi/agent/extensions
 ln -s "$PWD" ~/.pi/agent/extensions/pi-security-sandbox
 ```
 
-Or add it to `settings.json`:
+Then restart pi (or run `/reload`).
 
-```json
-{
-  "extensions": ["/path/to/SECURITY_PACKAGE"]
-}
-```
-
-Then restart pi (or run `/reload`). Requires `bwrap` for shell access:
+### Shell access requires bubblewrap
 
 ```bash
 sudo apt install bubblewrap        # Debian/Ubuntu
@@ -50,6 +83,7 @@ sudo pacman -S bubblewrap          # Arch
 ```
 
 Without `bwrap`, file tools still work but `bash` is blocked (fail closed).
+On Ubuntu 23.10+ also load the AppArmor profile — see Troubleshooting.
 
 ## Troubleshooting
 
