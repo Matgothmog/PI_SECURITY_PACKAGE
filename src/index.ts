@@ -210,7 +210,7 @@ export default function (pi: ExtensionAPI) {
 				const chunks: Buffer[] = [];
 				const probe = await createSandboxedBashOperations(policy).exec("true", policy.sessionRoot, {
 					onData: (data) => chunks.push(data),
-					timeout: 10000,
+					timeout: 10, // seconds (BashOperations.exec contract)
 				});
 				const output = Buffer.concat(chunks).toString().trim();
 				bashStatus =

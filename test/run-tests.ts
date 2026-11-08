@@ -204,6 +204,8 @@ if (!sandboxWorks) {
 		"write in ~/.pi persists",
 		"system tools usable (read-only)",
 		"exit codes propagate",
+		"timeout is seconds: command under the limit completes",
+		"timeout is seconds: exceeding it rejects with timeout:<seconds>",
 		"network works by default",
 		"hardlink to system file blocked",
 		"symlink to outside invisible inside sandbox",
@@ -256,6 +258,33 @@ if (!sandboxWorks) {
 
 	const exitCode = await run("exit 3");
 	check("exit codes propagate", exitCode.exitCode === 3, exitCode);
+
+	// Regression: BashOperations.exec `timeout` is in SECONDS (the bash
+	// tool's raw input value). Treating it as milliseconds kills every
+	// command slower than a few dozen ms (SIGKILL, exit 137).
+	const slowChunks: Buffer[] = [];
+	const slowOk = await ops.exec("sleep 1 && echo finished", WORK, {
+		onData: (d) => slowChunks.push(d),
+		timeout: 2,
+		env: process.env,
+	});
+	check(
+		"timeout is seconds: command under the limit completes",
+		slowOk.exitCode === 0 && Buffer.concat(slowChunks).toString().includes("finished"),
+		slowOk,
+	);
+
+	const timeoutErr = await ops
+		.exec("sleep 10", WORK, { onData: () => {}, timeout: 1, env: process.env })
+		.then(
+			() => null,
+			(error: unknown) => (error instanceof Error ? error.message : String(error)),
+		);
+	check(
+		"timeout is seconds: exceeding it rejects with timeout:<seconds>",
+		typeof timeoutErr === "string" && timeoutErr.startsWith("timeout:1"),
+		timeoutErr,
+	);
 
 	const noNet = await run("curl -s --max-time 3 https://example.com > /dev/null; echo net:$?");
 	check("network works by default", noNet.exitCode === 0, noNet);

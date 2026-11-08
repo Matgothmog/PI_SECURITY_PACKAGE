@@ -176,7 +176,7 @@ function runSandboxed(
 	cwd: string,
 	options: ExecOptions,
 ): Promise<{ exitCode: number | null }> {
-	return new Promise((resolve) => {
+	return new Promise((resolve, reject) => {
 		const bwrap = findBwrap();
 		const allowUnsafe = process.env.PI_SECURITY_ALLOW_UNSAFE_BASH === "1";
 
@@ -184,7 +184,7 @@ function runSandboxed(
 			// Explicit escape hatch: run on the host, but keep the env filter.
 			createLocalBashOperations()
 				.exec(command, cwd, { ...options, env: filterEnv(options.env) })
-				.then(resolve, () => resolve({ exitCode: 1 }));
+				.then(resolve, reject);
 			return;
 		}
 
@@ -228,9 +228,16 @@ function runSandboxed(
 
 			const onAbort = () => killTree(child);
 			options.signal?.addEventListener("abort", onAbort, { once: true });
+			// BashOperations.exec receives `timeout` in seconds (the bash tool's raw
+			// input), so it must be converted to milliseconds here. Treating it as
+			// milliseconds kills every command slower than a few dozen ms.
+			let timedOut = false;
 			const timer =
 				typeof options.timeout === "number" && options.timeout > 0
-					? setTimeout(() => killTree(child), options.timeout)
+					? setTimeout(() => {
+							timedOut = true;
+							killTree(child);
+						}, options.timeout * 1000)
 					: undefined;
 
 			child.on("error", (error) => {
@@ -243,6 +250,17 @@ function runSandboxed(
 			child.on("close", (code, signal) => {
 				clearTimeout(timer);
 				options.signal?.removeEventListener("abort", onAbort);
+				// Match the built-in local operations: timeout and abort surface as
+				// thrown errors so the bash tool reports "Command timed out after N
+				// seconds" / "Command aborted" instead of a cryptic signal exit.
+				if (options.signal?.aborted) {
+					reject(new Error("aborted"));
+					return;
+				}
+				if (timedOut) {
+					reject(new Error(`timeout:${options.timeout ?? ""}`));
+					return;
+				}
 				if (code !== null) {
 					if (code !== 0 && outputPrefix.trimStart().startsWith("bwrap:")) {
 						options.onData(
