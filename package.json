@@ -1,0 +1,26 @@
+{
+  "name": "pi-security-sandbox",
+  "version": "1.0.0",
+  "description": "Pi extension that confines agent read/write access to the session start folder and ~/.pi, and nothing else",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "keywords": [
+    "pi",
+    "pi-extension",
+    "security",
+    "sandbox"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ]
+}
