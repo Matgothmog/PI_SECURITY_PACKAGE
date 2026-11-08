@@ -42,6 +42,8 @@ import {
 	createWriteToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	createBlockedBashOperations,
 	createSandboxedBashOperations,
@@ -68,6 +70,10 @@ const DEFAULT_ALLOWED_TOOLS = [
 	// QuickJS sandbox without filesystem access; its tool calls pass this gate too.
 	"codemode",
 	"tool_search",
+	// Delegation to pi-subagents. The subagent child process is confined by the
+	// cooperation contract below (same roots, sandboxed bash) and by its own
+	// generated guardian extension.
+	"spawn_subagent",
 ];
 
 /** Tools whose input carries a path that must stay inside the roots. */
@@ -81,6 +87,24 @@ const SANDBOX_PROMPT_RULE =
 export default function (pi: ExtensionAPI) {
 	const policy = new SandboxPolicy();
 	const baseCwd = policy.sessionRoot;
+
+	// ------------------------------------------------------- cooperation contract
+	// Publish the sandbox to cooperating packages (e.g. pi-subagents): spawned
+	// subagent children read these to confine themselves to the same roots and,
+	// when the entry file is known, to reload this extension inside the child
+	// (sandboxed bash and guarded file tools there too).
+	const publishSandboxContract = (): void => {
+		process.env.PI_SECURITY_SANDBOX_ROOTS = policy.roots.join(path.delimiter);
+		try {
+			if (!process.env.PI_SECURITY_EXTENSION_ENTRY) {
+				process.env.PI_SECURITY_EXTENSION_ENTRY = fileURLToPath(import.meta.url);
+			}
+		} catch {
+			// import.meta.url unavailable in this runtime; cooperating packages
+			// fall back to their own enforcement.
+		}
+	};
+	publishSandboxContract();
 
 	const allowedTools = new Set([
 		...DEFAULT_ALLOWED_TOOLS,
@@ -166,10 +190,12 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_start", (_event, ctx) => {
 		policy.setSessionRoot(ctx.cwd);
+		publishSandboxContract();
 	});
 
 	pi.on("resources_discover", (event) => {
 		policy.setSessionRoot(event.cwd);
+		publishSandboxContract();
 	});
 
 	let promptRuleAdded = false;

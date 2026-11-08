@@ -25,6 +25,29 @@ Three enforcement layers (defense in depth):
 path is checked by the gate before it executes. `codemode` runs in a QuickJS
 sandbox without filesystem access, and the tools it calls go through the same gate.
 
+## Works with pi-subagents
+
+This sandbox is designed to compose with the other packages in this workspace:
+
+- `spawn_subagent` (pi-subagents) is on the tool allowlist: the agent may
+  delegate work to subagents.
+- Subagent children are confined to the **same sandbox**. On load this
+  extension publishes a cooperation contract in the environment:
+
+  | Variable | Meaning |
+  |---|---|
+  | `PI_SECURITY_SANDBOX_ROOTS` | path-delimited confinement roots (session folder, `~/.pi`, extras) |
+  | `PI_SECURITY_EXTENSION_ENTRY` | absolute path of this extension's entry file |
+
+  pi-subagents reads both: it bakes the roots into each child's generated
+  guardian extension (hard deny outside them, on top of the profile rules)
+  and reloads this extension inside the child (`-e`), so subagent bash also
+  runs in the bubblewrap sandbox and its file tools are guarded. The child's
+  tool allowlist is passed via `PI_SECURITY_EXTRA_TOOLS`, so the gate accepts
+  exactly what the profile grants plus the `report_subagent_result` report
+  tool. When the contract variables are absent, pi-subagents still enforces
+  the profile rules on its own.
+
 ## Install on pi
 
 ### From GitHub

@@ -355,6 +355,18 @@ check("gate blocks read via symlink", gateReadLink?.block === true, gateReadLink
 const gateUnknown = await gate({ toolName: "mcp__filesystem", input: {} }, mockCtx);
 check("gate blocks unknown tools", gateUnknown?.block === true, gateUnknown);
 check("gate allows PI_SECURITY_EXTRA_TOOLS", (await gate({ toolName: "my_custom_tool", input: {} }, mockCtx)) === undefined);
+check(
+	"gate allows spawn_subagent (pi-subagents integration)",
+	(await gate({ toolName: "spawn_subagent", input: {} }, mockCtx)) === undefined,
+);
+check(
+	"publishes sandbox contract for cooperating packages",
+	typeof process.env.PI_SECURITY_SANDBOX_ROOTS === "string" &&
+		process.env.PI_SECURITY_SANDBOX_ROOTS.split(path.delimiter).some((root) => root === WORK) &&
+		typeof process.env.PI_SECURITY_EXTENSION_ENTRY === "string" &&
+		process.env.PI_SECURITY_EXTENSION_ENTRY.endsWith("index.ts"),
+	{ roots: process.env.PI_SECURITY_SANDBOX_ROOTS, entry: process.env.PI_SECURITY_EXTENSION_ENTRY },
+);
 check("gate blocks powershell", (await gate({ toolName: "powershell", input: {} }, mockCtx))?.block === true);
 check("gate blocks find outside", (await gate({ toolName: "find", input: { pattern: "*", path: "/var" } }, mockCtx))?.block === true);
 
