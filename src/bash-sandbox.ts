@@ -50,25 +50,71 @@ const ETC_RO_ENTRIES = [
 	"localtime",
 ];
 const SYSTEM_DIRS = ["/bin", "/sbin", "/lib", "/lib32", "/lib64"];
+const NIX_DIRS = [
+	"/nix/store",
+	"/nix/var/nix/profiles",
+	"/run/current-system",
+	"/etc/static",
+	"/etc/profiles",
+	"/etc/nix",
+];
 
 let bwrapPath: string | null | undefined;
+let bashPath: string | null | undefined;
 
-/** Locate the bubblewrap binary, or return null when it is unavailable. */
-export function findBwrap(): string | null {
-	if (bwrapPath !== undefined) return bwrapPath;
-	bwrapPath = null;
+/** Locate an executable on PATH, or return null when it is unavailable. */
+function findInPath(executable: string): string | null {
 	for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
 		if (!dir) continue;
-		const candidate = path.join(dir, "bwrap");
+		const candidate = path.join(dir, executable);
 		try {
 			accessSync(candidate, constants.X_OK);
-			bwrapPath = candidate;
-			break;
+			return candidate;
 		} catch {
 			// keep looking
 		}
 	}
+	return null;
+}
+
+/** Locate the bubblewrap binary, or return null when it is unavailable. */
+export function findBwrap(): string | null {
+	if (bwrapPath !== undefined) return bwrapPath;
+	bwrapPath = findInPath("bwrap");
 	return bwrapPath;
+}
+
+/** Resolve bash across FHS systems and NixOS, falling back to /bin/sh. */
+function findShell(): string {
+	if (bashPath !== undefined) return bashPath ?? "/bin/sh";
+	for (const candidate of [
+		findInPath("bash"),
+		"/run/current-system/sw/bin/bash",
+		"/bin/bash",
+	]) {
+		if (!candidate) continue;
+		try {
+			accessSync(candidate, constants.X_OK);
+			bashPath = candidate;
+			return candidate;
+		} catch {
+			// keep looking
+		}
+	}
+	bashPath = null;
+	return "/bin/sh";
+}
+
+function appendReadOnlyDir(args: string[], dir: string): void {
+	try {
+		if (lstatSync(dir).isSymbolicLink()) {
+			args.push("--symlink", readlinkSync(dir), dir);
+		} else {
+			args.push("--ro-bind", dir, dir);
+		}
+	} catch {
+		// not present on this system
+	}
 }
 
 /** Extra env names the user allows through PI_SECURITY_ENV_ALLOW. */
@@ -115,16 +161,8 @@ function bwrapArgs(policy: SandboxPolicy, cwd: string): string[] {
 	if (existsSync("/usr")) {
 		args.push("--ro-bind", "/usr", "/usr");
 	}
-	for (const dir of SYSTEM_DIRS) {
-		try {
-			if (lstatSync(dir).isSymbolicLink()) {
-				args.push("--symlink", readlinkSync(dir), dir);
-			} else {
-				args.push("--ro-bind", dir, dir);
-			}
-		} catch {
-			// not present on this system
-		}
+	for (const dir of [...SYSTEM_DIRS, ...NIX_DIRS]) {
+		appendReadOnlyDir(args, dir);
 	}
 	for (const entry of ETC_RO_ENTRIES) {
 		const target = path.join("/etc", entry);
@@ -208,7 +246,7 @@ function runSandboxed(
 				return;
 			}
 
-			const shell = existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
+			const shell = findShell();
 			const child = spawn(bwrap, [...bwrapArgs(policy, cwd), "--", shell, "-c", command], {
 				cwd,
 				env: filterEnv(options.env),
